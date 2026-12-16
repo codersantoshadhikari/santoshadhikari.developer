@@ -9,6 +9,9 @@ use soar_core::{
 #[derive(Debug, Default)]
 pub struct InstallOptions {
     pub force: bool,
+    /// Keep the other installed versions of a package. Another release of a
+    /// package installed from a URL is then installed beside it.
+    pub keep: bool,
     pub portable: Option<String>,
     pub portable_home: Option<String>,
     pub portable_config: Option<String>,
@@ -21,7 +24,6 @@ pub struct InstallOptions {
     pub name_override: Option<String>,
     pub version_override: Option<String>,
     pub pkg_type_override: Option<String>,
-    pub pkg_id_override: Option<String>,
 }
 
 /// Result of resolving a single package query.
@@ -37,6 +39,9 @@ pub enum ResolveResult {
         pkg_name: String,
         repo_name: String,
         version: String,
+        /// The version the request names, when it is another release of the
+        /// installed package. `--force` replaces the install with it.
+        requested: Option<String>,
     },
 }
 
@@ -44,6 +49,9 @@ pub enum ResolveResult {
 pub struct AmbiguousPackage {
     pub query: String,
     pub candidates: Vec<Package>,
+    /// The version the query names. The chosen candidate is installed at it
+    /// and pinned.
+    pub version: Option<String>,
 }
 
 /// Report returned after installation completes.
@@ -230,7 +238,8 @@ pub struct ApplyReport {
     pub installed_count: usize,
     pub updated_count: usize,
     pub removed_count: usize,
-    pub failed_count: usize,
+    /// Each package that did not install, update or uninstall, with why.
+    pub failed: Vec<FailedInfo>,
 }
 
 pub enum PrepareRunResult {

@@ -926,7 +926,7 @@ async fn prune_waits_for_a_verified_download_then_removes_the_predecessor_on_ret
     let bad = serve(PREVIOUS.to_vec());
     diff.to_install[0].1.package.download_url = format!("http://127.0.0.1:{bad}/foo");
     let report = execute_apply(&fx.ctx, diff, false, path).await.unwrap();
-    assert_eq!(report.failed_count, 1);
+    assert_eq!(report.failed.len(), 1);
     assert_eq!(report.removed_count, 1);
     assert_old_command(&fx, old);
     assert!(!fx.root.path().join("packages/extra").exists());
@@ -972,7 +972,7 @@ package foo {
     assert!(diff.to_remove.is_empty());
     assert_eq!(diff.not_found, ["extra"]);
     let report = execute_apply(&fx.ctx, diff, false, path).await.unwrap();
-    assert_eq!((report.failed_count, report.removed_count), (1, 0));
+    assert_eq!((report.failed.len(), report.removed_count), (1, 0));
     assert_eq!(
         crate::switch::list_variants(&fx.ctx, "extra").unwrap()[0]
             .package
@@ -1005,7 +1005,7 @@ async fn prune_keeps_the_working_command_if_a_later_mapping_fails() {
     .unwrap();
     let diff = prune_plan(&fx, path).await;
     let report = execute_apply(&fx.ctx, diff, false, path).await.unwrap();
-    assert_eq!(report.failed_count, 1);
+    assert_eq!(report.failed.len(), 1);
     assert_eq!(report.removed_count, 0);
     assert_old_command(&fx, old);
 }
@@ -1045,7 +1045,7 @@ async fn prune_restores_each_owned_link_when_two_variants_are_marked_active() {
     assert_eq!(diff.to_remove[0].id, first);
     assert_eq!(diff.to_update.len(), 1);
     let report = execute_apply(&fx.ctx, diff, false, path).await.unwrap();
-    assert_eq!(report.failed_count, 1);
+    assert_eq!(report.failed.len(), 1);
     assert_eq!(report.removed_count, 0);
     assert_eq!(command.read_link().unwrap(), second_target);
     assert_eq!(alias.read_link().unwrap(), first_target);
@@ -1092,7 +1092,7 @@ package foo {
         assert_eq!(diff.in_sync, ["extra@1"]);
         assert_eq!(diff.to_remove.len(), 1);
         let report = execute_apply(&fx.ctx, diff, false, path).await.unwrap();
-        assert_eq!(report.failed_count, 1);
+        assert_eq!(report.failed.len(), 1);
         assert_eq!(report.removed_count, 0);
         assert_old_command(&fx, old);
         assert_eq!(extra.read_link().unwrap(), original);
@@ -1191,7 +1191,7 @@ async fn replace_with_failed_mapping(
         assert_eq!((report.installed.len(), report.failed.len()), (1, 0));
     } else {
         let report = execute_apply(&fx.ctx, diff, false, path).await.unwrap();
-        assert_eq!((report.updated_count, report.failed_count), (1, 0));
+        assert_eq!((report.updated_count, report.failed.len()), (1, 0));
     }
     if !rollback_first {
         assert_eq!(legacy.read_link().unwrap(), bar.join("bar"));
@@ -1435,7 +1435,7 @@ async fn retrying_apply_without_portable_paths_leaves_no_failed_home_link() {
     .unwrap();
     let diff = compute_diff(&fx.ctx, &resolve(), false).await.unwrap();
     let report = execute_apply(&fx.ctx, diff, false, entry).await.unwrap();
-    assert_eq!(report.failed_count, 1);
+    assert_eq!(report.failed.len(), 1);
     let db = fx.ctx.diesel_core_db().unwrap();
     let pending = db
         .with_conn(CoreRepository::list_broken)
@@ -1516,7 +1516,7 @@ async fn retry_archive(hook: &str) {
 
     let diff = compute_diff(&fx.ctx, &resolve(), false).await.unwrap();
     let report = execute_apply(&fx.ctx, diff, false, entry).await.unwrap();
-    assert_eq!(report.failed_count, 1);
+    assert_eq!(report.failed.len(), 1);
     let db = fx.ctx.diesel_core_db().unwrap();
     let pending = db
         .with_conn(CoreRepository::list_broken)
@@ -1576,7 +1576,7 @@ async fn a_retained_version_cannot_satisfy_another_local_family() {
                     &NewPackage {
                         repo_name: "local",
                         pkg_name: "foo",
-                        pkg_family: Some("example.invalid.a.foo"),
+                        pkg_family: Some("example.invalid.a"),
                         version,
                         installed_path: &format!("/packages/foo-{version}"),
                         installed_date: "2026-12-12 00:00:00",
@@ -1597,13 +1597,13 @@ async fn a_retained_version_cannot_satisfy_another_local_family() {
             ..declared(None)
         }
     };
-    let other = select(Some("EXAMPLE.invalid.b.foo"));
+    let other = select(Some("EXAMPLE.invalid.b"));
     let diff = compute_diff(&fx.ctx, std::slice::from_ref(&other), true)
         .await
         .unwrap();
     assert_eq!(
         target(&diff.to_install).pkg_family.as_deref(),
-        Some("example.invalid.b.foo")
+        Some("example.invalid.b")
     );
     assert!(diff.to_install[0].1.existing_install.is_none());
     assert_eq!(diff.to_remove.len(), 2);
@@ -1619,7 +1619,7 @@ async fn a_retained_version_cannot_satisfy_another_local_family() {
         assert!(diff.in_sync.is_empty() && !diff.has_changes());
     }
 
-    for family in [None, Some("EXAMPLE.invalid.a.foo")] {
+    for family in [None, Some("EXAMPLE.invalid.a")] {
         let diff = compute_diff(&fx.ctx, &[select(family)], true)
             .await
             .unwrap();
@@ -2115,7 +2115,7 @@ async fn a_failed_install_cannot_hide_a_retiring_shared_owner() {
     let plan = compute_diff(&fx.ctx, &packages, false).await.unwrap();
     retire_commands(&bin, &store.join("first-1"));
     let report = execute_apply(&fx.ctx, plan, false, path).await.unwrap();
-    assert_eq!(report.failed_count, 1);
+    assert_eq!(report.failed.len(), 1);
     let leaked: Vec<_> = ["first.1", "second.1", "alias.1", "deleted.1"]
         .into_iter()
         .filter(|name| shared.join(name).is_symlink())
@@ -2131,4 +2131,454 @@ async fn a_failed_install_cannot_hide_a_retiring_shared_owner() {
         shared.join("external.1").read_link().unwrap(),
         root.join("foreign")
     );
+}
+
+/// Stamps `file` as the run file of every installed `foo`, as soar does at
+/// the end of an install.
+fn stamp_run_file(fx: &Fixture, file: &Path) {
+    let stamp = soar_db::models::types::FileStamp::of(file).unwrap();
+    fx.ctx
+        .diesel_core_db()
+        .unwrap()
+        .with_conn(|conn| {
+            let rows = CoreRepository::list_filtered(
+                conn, None, None, None, None, None, None, None, None,
+            )?;
+            for pkg in rows.iter().filter(|p| p.pkg_name == "foo") {
+                CoreRepository::set_file_stamps(conn, pkg.id, std::slice::from_ref(&stamp))?;
+            }
+            Ok(())
+        })
+        .unwrap();
+}
+
+/// Replaces `file` as a self-updating AppImage does: a new file is renamed
+/// over it.
+fn replace_by_rename(file: &Path) {
+    let next = file.with_extension("next");
+    fs::write(&next, b"newer build").unwrap();
+    fs::rename(next, file).unwrap();
+}
+
+async fn kept_modified_names(fx: &Fixture, pkg: ResolvedPackage) -> Vec<String> {
+    let diff = compute_diff(&fx.ctx, std::slice::from_ref(&pkg), false)
+        .await
+        .unwrap();
+    let installed: Vec<InstalledPackage> = fx
+        .ctx
+        .diesel_core_db()
+        .unwrap()
+        .with_conn(|conn| {
+            CoreRepository::list_filtered(conn, None, None, None, None, None, None, None, None)
+        })
+        .unwrap()
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    kept_modified(&[pkg], &installed, &diff)
+        .iter()
+        .map(|p| format!("{}@{}", p.pkg_name, p.version))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_install_in_sync_that_changed_on_disk_is_reported() {
+    let fx = fixture(&[entry("1.0", "aa", "foo")]);
+    installed(&fx, REPO, "1.0", "aa", None);
+    let file = fx.root.path().join("foo");
+    fs::write(&file, b"build soar installed").unwrap();
+    stamp_run_file(&fx, &file);
+
+    assert!(kept_modified_names(&fx, declared(None)).await.is_empty());
+
+    replace_by_rename(&file);
+    assert_eq!(kept_modified_names(&fx, declared(None)).await, ["foo@1.0"]);
+}
+
+#[tokio::test]
+async fn a_changed_older_release_that_the_update_removes_is_not_reported() {
+    let fx = fixture(&[
+        entry("1.0", "aa", "foo"),
+        entry("2.0", "bb", "foo"),
+        entry("3.0", "cc", "foo"),
+    ]);
+    installed(&fx, REPO, "1.0", "aa", None);
+    installed(&fx, REPO, "2.0", "bb", None);
+    let file = fx.root.path().join("foo");
+    fs::write(&file, b"build soar installed").unwrap();
+    stamp_run_file(&fx, &file);
+    replace_by_rename(&file);
+    let pkg = ResolvedPackage {
+        version: Some("3.0".to_owned()),
+        ..declared(None)
+    };
+
+    assert!(kept_modified_names(&fx, pkg).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_changed_install_that_apply_replaces_is_not_reported() {
+    let fx = fixture(&[entry("1.0", "aa", "foo"), entry("2.0", "bb", "foo")]);
+    installed(&fx, REPO, "1.0", "aa", None);
+    let file = fx.root.path().join("foo");
+    fs::write(&file, b"build soar installed").unwrap();
+    stamp_run_file(&fx, &file);
+    replace_by_rename(&file);
+
+    let pkg = ResolvedPackage {
+        version: Some("2.0".to_owned()),
+        ..declared(None)
+    };
+    assert!(kept_modified_names(&fx, pkg).await.is_empty());
+}
+
+#[tokio::test]
+async fn an_install_of_the_declared_url_under_an_older_family_is_in_sync() {
+    let fx = fixture(&[]);
+    let url = "https://example.com/files/foo-1.0.AppImage";
+    fx.ctx
+        .diesel_core_db()
+        .unwrap()
+        .with_conn(|conn| {
+            CoreRepository::insert(
+                conn,
+                &NewPackage {
+                    repo_name: "local",
+                    pkg_name: "foo",
+                    pkg_family: Some("example.com.files.foo-1.0.appimage"),
+                    version: "1.0",
+                    download_url: Some(url),
+                    installed_path: "/packages/foo",
+                    installed_date: "2026-12-12 00:00:00",
+                    profile: "default",
+                    is_installed: true,
+                    ..Default::default()
+                },
+            )
+        })
+        .unwrap();
+    let pkg = ResolvedPackage {
+        url: Some(url.to_owned()),
+        ..declared(None)
+    };
+
+    let diff = diff_of(&fx, pkg).await;
+
+    assert!(diff.to_install.is_empty() && diff.to_update.is_empty());
+    assert_eq!(diff.in_sync.len(), 1);
+}
+
+#[tokio::test]
+async fn an_install_of_the_declared_url_with_another_checksum_is_updated() {
+    let fx = fixture(&[]);
+    let url = "https://example.com/files/foo-1.0.AppImage";
+    for (family, checksum) in [
+        ("example.com.files.foo-1.0.appimage", "aa"),
+        ("example.com.files", "aa"),
+    ] {
+        let id = fx
+            .ctx
+            .diesel_core_db()
+            .unwrap()
+            .with_conn(|conn| {
+                CoreRepository::insert(
+                    conn,
+                    &NewPackage {
+                        repo_name: "local",
+                        pkg_name: "foo",
+                        pkg_family: Some(family),
+                        version: "1.0",
+                        checksum: Some(checksum),
+                        download_url: Some(url),
+                        installed_path: "/packages/foo",
+                        installed_date: "2026-12-12 00:00:00",
+                        profile: "default",
+                        is_installed: true,
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap();
+        let declared_with = |bsum: &str| {
+            ResolvedPackage {
+                url: Some(url.to_owned()),
+                bsum: Some(bsum.to_owned()),
+                ..declared(None)
+            }
+        };
+
+        let same = diff_of(&fx, declared_with("AA")).await;
+        assert_eq!(same.in_sync.len(), 1, "{family}");
+        let other = diff_of(&fx, declared_with("bb")).await;
+        assert_eq!(other.to_update.len(), 1, "{family}");
+
+        fx.ctx
+            .diesel_core_db()
+            .unwrap()
+            .with_conn(|conn| CoreRepository::delete(conn, id))
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_install_of_the_declared_url_without_a_checksum_is_verified() {
+    let fx = fixture(&[]);
+    let url = "https://example.com/files/foo-1.0.AppImage";
+    fx.ctx
+        .diesel_core_db()
+        .unwrap()
+        .with_conn(|conn| {
+            CoreRepository::insert(
+                conn,
+                &NewPackage {
+                    repo_name: "local",
+                    pkg_name: "foo",
+                    pkg_family: Some("example.com.files"),
+                    version: "1.0",
+                    download_url: Some(url),
+                    installed_path: "/packages/foo",
+                    installed_date: "2026-12-12 00:00:00",
+                    profile: "default",
+                    is_installed: true,
+                    ..Default::default()
+                },
+            )
+        })
+        .unwrap();
+    let declared_with = |bsum: Option<&str>| {
+        ResolvedPackage {
+            url: Some(url.to_owned()),
+            bsum: bsum.map(str::to_owned),
+            ..declared(None)
+        }
+    };
+
+    assert_eq!(
+        diff_of(&fx, declared_with(Some("aa")))
+            .await
+            .to_update
+            .len(),
+        1
+    );
+    assert_eq!(diff_of(&fx, declared_with(None)).await.in_sync.len(), 1);
+}
+
+#[tokio::test]
+async fn verifying_an_install_of_the_declared_url_keeps_its_family() {
+    let fx = fixture(&[]);
+    let url = "https://example.com/files/foo-1.0.AppImage";
+    let legacy = "example.com.files.foo-1.0.appimage";
+    fx.ctx
+        .diesel_core_db()
+        .unwrap()
+        .with_conn(|conn| {
+            CoreRepository::insert(
+                conn,
+                &NewPackage {
+                    repo_name: "local",
+                    pkg_name: "foo",
+                    pkg_family: Some(legacy),
+                    version: "1.0",
+                    checksum: Some("bb"),
+                    download_url: Some(url),
+                    installed_path: "/packages/foo",
+                    installed_date: "2026-12-12 00:00:00",
+                    profile: "default",
+                    is_installed: true,
+                    ..Default::default()
+                },
+            )
+        })
+        .unwrap();
+    let pkg = ResolvedPackage {
+        url: Some(url.to_owned()),
+        bsum: Some("aa".to_owned()),
+        ..declared(None)
+    };
+
+    let diff = diff_of(&fx, pkg).await;
+
+    assert_eq!(target(&diff.to_update).pkg_family.as_deref(), Some(legacy));
+    assert_eq!(target(&diff.to_update).bsum.as_deref(), Some("aa"));
+}
+
+#[tokio::test]
+async fn keeping_every_variant_installs_only_the_newest_release() {
+    use crate::{
+        install::resolve_packages,
+        types::{InstallOptions, ResolveResult},
+    };
+
+    let fx = fixture(&[
+        entry("1.0", "aa", "foo"),
+        entry("2.0", "bb", "foo"),
+        entry("3.0", "cc", "foo"),
+    ]);
+    installed(&fx, REPO, "1.0", "aa", None);
+    let keep = InstallOptions {
+        keep: true,
+        ..Default::default()
+    };
+
+    for query in ["foo#all", "#foo"] {
+        let results = resolve_packages(&fx.ctx, &[query.to_owned()], &keep)
+            .await
+            .unwrap();
+        let [ResolveResult::Resolved(targets)] = results.as_slice() else {
+            panic!("{query} did not resolve");
+        };
+        let versions: Vec<&str> = targets.iter().map(|t| t.package.version.as_str()).collect();
+        assert_eq!(versions, ["3.0"], "{query}");
+        assert!(targets[0].keep_others, "{query}");
+    }
+}
+
+#[tokio::test]
+async fn keeping_every_variant_installs_a_variant_another_one_does_not_cover() {
+    use crate::{
+        install::resolve_packages,
+        types::{InstallOptions, ResolveResult},
+    };
+
+    let in_family = |family: &str, bsum: &str| {
+        entry("2.0", bsum, "foo").replace(
+            r#""pkg_id":"foo""#,
+            &format!(r#""pkg_id":"foo","pkg_family":"{family}""#),
+        )
+    };
+    let fx = fixture(&[in_family("a", "aa"), in_family("b", "bb")]);
+    fx.ctx
+        .diesel_core_db()
+        .unwrap()
+        .with_conn(|conn| {
+            CoreRepository::insert(
+                conn,
+                &NewPackage {
+                    repo_name: REPO,
+                    pkg_id: Some("foo"),
+                    pkg_name: "foo",
+                    pkg_family: Some("a"),
+                    version: "2.0",
+                    installed_path: "/packages/foo",
+                    installed_date: "2026-12-12 00:00:00",
+                    profile: "default",
+                    is_installed: true,
+                    ..Default::default()
+                },
+            )
+        })
+        .unwrap();
+    let keep = InstallOptions {
+        keep: true,
+        ..Default::default()
+    };
+
+    let results = resolve_packages(&fx.ctx, &["foo#all".to_owned()], &keep)
+        .await
+        .unwrap();
+    let [ResolveResult::Resolved(targets)] = results.as_slice() else {
+        let kinds: Vec<&str> = results
+            .iter()
+            .map(|r| {
+                match r {
+                    ResolveResult::Resolved(_) => "resolved",
+                    ResolveResult::Ambiguous(_) => "ambiguous",
+                    ResolveResult::NotFound(_) => "not found",
+                    ResolveResult::AlreadyInstalled {
+                        ..
+                    } => "installed",
+                }
+            })
+            .collect();
+        panic!("foo#all did not resolve: {kinds:?}");
+    };
+    let families: Vec<Option<&str>> = targets
+        .iter()
+        .map(|t| t.package.pkg_family.as_deref())
+        .collect();
+    assert_eq!(families, [Some("b")]);
+}
+
+#[tokio::test]
+async fn every_variant_of_a_version_no_variant_offers_is_not_found() {
+    use crate::{
+        install::resolve_packages,
+        types::{InstallOptions, ResolveResult},
+    };
+
+    let fx = fixture(&[entry("1.0", "aa", "foo")]);
+
+    let results = resolve_packages(
+        &fx.ctx,
+        &["foo#all@2.0".to_owned()],
+        &InstallOptions::default(),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(results.as_slice(), [ResolveResult::NotFound(_)]));
+}
+
+#[tokio::test]
+async fn a_family_is_not_installed_by_another_family_of_its_version() {
+    use crate::{
+        install::resolve_packages,
+        types::{InstallOptions, ResolveResult},
+    };
+
+    let in_family = |family: &str, bsum: &str| {
+        entry("2.0", bsum, "foo").replace(
+            r#""pkg_id":"foo""#,
+            &format!(r#""pkg_id":"foo","pkg_family":"{family}""#),
+        )
+    };
+    let fx = fixture(&[in_family("a", "aa"), in_family("b", "bb")]);
+    fx.ctx
+        .diesel_core_db()
+        .unwrap()
+        .with_conn(|conn| {
+            CoreRepository::insert(
+                conn,
+                &NewPackage {
+                    repo_name: REPO,
+                    pkg_id: Some("foo"),
+                    pkg_name: "foo",
+                    pkg_family: Some("a"),
+                    version: "2.0",
+                    installed_path: "/packages/foo",
+                    installed_date: "2026-12-12 00:00:00",
+                    profile: "default",
+                    is_installed: true,
+                    ..Default::default()
+                },
+            )
+        })
+        .unwrap();
+
+    let results = resolve_packages(&fx.ctx, &["b/foo".to_owned()], &InstallOptions::default())
+        .await
+        .unwrap();
+    let [ResolveResult::Resolved(targets)] = results.as_slice() else {
+        panic!("b/foo did not resolve to an install");
+    };
+    assert_eq!(targets[0].package.pkg_family.as_deref(), Some("b"));
+}
+
+#[tokio::test]
+async fn every_variant_of_a_version_no_variant_offers_is_not_offered_to_choose() {
+    use crate::{
+        install::resolve_packages,
+        types::{InstallOptions, ResolveResult},
+    };
+
+    let other = entry("3.0", "bb", "foo").replace(r#""pkg_id":"foo""#, r#""pkg_id":"foo-alt""#);
+    let fx = fixture(&[entry("1.0", "aa", "foo"), other]);
+
+    let results = resolve_packages(
+        &fx.ctx,
+        &["foo#all@2.0".to_owned()],
+        &InstallOptions::default(),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(results.as_slice(), [ResolveResult::NotFound(_)]));
 }

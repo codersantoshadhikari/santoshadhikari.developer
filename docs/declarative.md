@@ -288,6 +288,12 @@ language, in `~/.config/soar/soar.stav`. Generate a starter file with:
 soar defpackages
 ```
 
+::: tip
+[Configuration Examples](./examples.md) has complete stav configurations,
+from a short package list to recipes made from data and packages built from
+source.
+:::
+
 A `packages.toml` beside `soar.stav` is still read while `soar.stav` declares
 no packages. If both declare packages, soar stops and asks you to keep one.
 `--packages` and `SOAR_PACKAGES_CONFIG` name another file, in stav or in TOML.
@@ -724,6 +730,9 @@ pinned = true
 
 ## Complete Examples
 
+These examples are in TOML. For examples in stav, see
+[Configuration Examples](./examples.md).
+
 ::: code-group
 
 ```toml [Minimal]
@@ -886,6 +895,17 @@ To install all packages declared in your `soar.stav`:
 ```sh
 soar apply
 ```
+
+When a declared package is not found, or does not install, update or
+uninstall, soar still applies the other packages. It then names each failure
+with its reason and exits with status 1, so that scripts and CI can detect an
+incomplete apply. A dry run reports the packages it cannot find and exits with
+status 0.
+
+A declared package whose files changed after soar installed it, such as an
+AppImage that updated itself, stays as it is while its declaration does not
+change. Soar shows a warning for it. See
+[Modified Packages](./health.md#modified-packages).
 
 ### Apply Options
 
