@@ -91,3 +91,78 @@ fn a_reinstall_replaces_the_record_for_its_directory() {
     assert_eq!(deleted, 1);
     assert_eq!(ids(conn), [other, latest]);
 }
+
+#[test]
+fn counting_installed_packages_counts_each_package_once() {
+    let mut db = DbConnection::open(":memory:", DbType::Core).unwrap();
+    let conn = db.conn();
+    add(conn, "1", "/packages/demo-1");
+    add(conn, "2", "/packages/demo-2");
+    CoreRepository::insert(
+        conn,
+        &NewPackage {
+            repo_name: "soarpkgs",
+            pkg_name: "demo",
+            pkg_family: Some("other"),
+            version: "1",
+            installed_path: "/packages/other-demo-1",
+            installed_date: "2026-12-16 00:00:00",
+            profile: "default",
+            is_installed: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(
+        CoreRepository::count_distinct_installed(conn, None).unwrap(),
+        2
+    );
+    assert_eq!(
+        CoreRepository::count_distinct_installed(conn, Some("local")).unwrap(),
+        1
+    );
+}
+
+#[test]
+fn a_resumed_install_records_the_profile_that_finished_it() {
+    let mut db = DbConnection::open(":memory:", DbType::Core).unwrap();
+    let conn = db.conn();
+    CoreRepository::insert(
+        conn,
+        &NewPackage {
+            repo_name: "local",
+            pkg_name: "demo",
+            version: "1",
+            installed_path: "/packages/demo-1",
+            installed_date: "2026-12-09 00:00:00",
+            profile: "work",
+            is_installed: false,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let id = CoreRepository::record_installation(
+        conn,
+        "local",
+        "demo",
+        None,
+        "1",
+        0,
+        None,
+        None,
+        "2026-12-09 00:00:00",
+        "/packages/demo-1",
+        "default",
+    )
+    .unwrap()
+    .unwrap();
+
+    let profile: String = packages::table
+        .filter(packages::id.eq(id))
+        .select(packages::profile)
+        .first(conn)
+        .unwrap();
+    assert_eq!(profile, "default");
+}
